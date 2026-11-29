@@ -245,28 +245,39 @@ abstract class PackageServiceProvider extends ServiceProvider
 
     protected function registerSeeders()
     {
+        // Tenant switches can register a provider again. Keep a single ordered
+        // registry and a single resolving hook per application.
+        $key = 'naviisml.package.seeders';
+        $registered = $this->app->bound($key);
+        $seeders = $registered ? $this->app->make($key) : [];
+        $this->app->instance($key, array_values(array_unique(array_merge(
+            $seeders,
+            $this->package->seeders
+        ))));
+
+        if ($registered) {
+            return;
+        }
+
         $this->app->afterResolving(Command::class, function (Command $command) {
-            app()->instance('current.console.command', $command);
+            $this->app->instance('current.console.command', $command);
         });
 
-        $this->app->afterResolving(Seeder::class, function ($seeder) {
-            if (app()->bound('current.console.command')) {
-                $command = app('current.console.command');
-
-                if ($command instanceof \Illuminate\Console\Command) {
-                    $seeder->setCommand($command);
-                }
-            }
-
-            // Package defaults belong to the default database seeder only.
-            // Explicit and nested seeders must never implicitly seed other packages.
-            // The process argv does not describe nested Artisan calls.
+        $this->app->afterResolving(Seeder::class, function (Seeder $seeder) use ($key) {
+            // The process argv cannot describe nested Artisan commands. Only
+            // the default database seeder should execute package defaults.
             if (get_class($seeder) !== 'Database\\Seeders\\DatabaseSeeder'
                 && get_class($seeder) !== 'DatabaseSeeder') {
                 return;
             }
 
-            foreach ($this->package->seeders as $class) {
+            $seeder->setContainer($this->app);
+
+            if ($this->app->bound('current.console.command')) {
+                $seeder->setCommand($this->app->make('current.console.command'));
+            }
+
+            foreach ($this->app->make($key) as $class) {
                 $seeder->call($class);
             }
         });
