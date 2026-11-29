@@ -258,14 +258,12 @@ abstract class PackageServiceProvider extends ServiceProvider
                 }
             }
 
-            // Check if the command has a `--class` argument
-            // If yes → DO NOT run package seeders
-            // If no  → Run all package seeders
-            $classOption = $_SERVER['argv'][2] ?? null;
-
-            // If command looks like: db:seed --class=Something
-            if ($classOption && str_contains($classOption, '--class')) {
-                return; // ⛔ stop executing package seeders
+            // Package defaults belong to the default database seeder only.
+            // Explicit and nested seeders must never implicitly seed other packages.
+            // The process argv does not describe nested Artisan calls.
+            if (get_class($seeder) !== 'Database\\Seeders\\DatabaseSeeder'
+                && get_class($seeder) !== 'DatabaseSeeder') {
+                return;
             }
 
             foreach ($this->package->seeders as $class) {
